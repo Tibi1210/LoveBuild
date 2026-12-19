@@ -2,7 +2,7 @@ _G.love = require("love")
 Int = require "lib/int"
 MapLoader = require "lib/mapLoader"
 
-FPS = 144
+FPS = 35
 SW = 800
 SH = 600
 
@@ -21,7 +21,8 @@ function love.conf(t)
     t.window.height = SH
     t.window.width = SW
     t.window.resizable = false
-
+    t.window.vsync = 0
+    
     t.console = true
     
     --t.window.borderless = true

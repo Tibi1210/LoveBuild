@@ -1,7 +1,7 @@
 local next_time
 local min_dt
 local map = false
-local renderLimit = 16
+local renderLimit = 32
 
 local colors = {
     red = {255,0,0},
@@ -84,16 +84,20 @@ end
 
 -- draw a vertical line with a different color top and bottom
 local function vLine(x, y1, y2, top, middle, bottom)
-   love.graphics.setColor(love.math.colorFromBytes(top[1], top[2], top[3]))
-   love.graphics.points(x, y1)
-   love.graphics.setColor(love.math.colorFromBytes(middle[1], middle[2], middle[3]))
-   if y1<y2 then
-        love.graphics.line(x, y1+1, x, y2)
-    else
-        love.graphics.line(x, y2+1, x, y1)
+    if y2 < y1 then return end -- Do not draw inverted spans
+
+    if y1 == y2 then
+        love.graphics.setColor(love.math.colorFromBytes(middle[1], middle[2], middle[3]))
+        love.graphics.points(x, y1)
+        return
     end
-   love.graphics.setColor(love.math.colorFromBytes(bottom[1], bottom[2], bottom[3]))
-   love.graphics.points(x, y2)
+
+    love.graphics.setColor(love.math.colorFromBytes(top[1], top[2], top[3]))
+    love.graphics.points(x, y1)
+    love.graphics.setColor(love.math.colorFromBytes(middle[1], middle[2], middle[3]))
+    love.graphics.line(x, y1 + 1, x, y2)
+    love.graphics.setColor(love.math.colorFromBytes(bottom[1], bottom[2], bottom[3]))
+    love.graphics.points(x, y2)
 end
 
 -- renders sectors->walls
@@ -112,16 +116,13 @@ local function DrawScreen()
     for i=1, SW do ytop[i] = 0 end
     for i=1, SW do ybottom[i] = SH-1 end
 
-    print("##############################")
     while (renderQ < renderLimit) and (renderQueue[1] ~= nil) do
         
         local now = table.remove(renderQueue, 1)
 
-        if sectors[now.sectorno].isRendered == 1 then goto SectorContinue end
-
+        if sectors[now.sectorno].isRendered >= renderLimit then goto SectorContinue end
         local sect = sectors[now.sectorno]
-        print("Redering sector: " .. now.sectorno)
-        sectors[now.sectorno].isRendered = 1
+        sect.isRendered = sect.isRendered + 1
     
         -- render each wall of the sector
         for s = 1, sect.npoints do
@@ -249,11 +250,11 @@ local function DrawScreen()
                 end
             end
 
-            if neighbor >= 0 and endx > beginx and (sectors[neighbor].isRendered == 0 and not table_contains(renderQueue, neighbor)) then
+            if neighbor >= 0 and endx >= beginx and sectors[neighbor].isRendered < renderLimit then
                 table.insert(renderQueue, {
-                    sectorno = neighbor, -- int
-                    sx1 = beginx, -- int
-                    sx2 = endx -- int
+                    sectorno = neighbor,
+                    sx1 = beginx,
+                    sx2 = endx
                 })
             end
     
@@ -261,15 +262,6 @@ local function DrawScreen()
         end
 
         renderQ = renderQ + 1
-        print("Rendered num: " .. renderQ)
-
-        io.write("Render queue: ")
-        for key, value in pairs(renderQueue) do
-            io.write(value.sectorno..", ")
-        end
-        print()
-        print()
-
 
         ::SectorContinue::
     end
@@ -286,24 +278,28 @@ local function movePlayer(dx, dy, dt)
     local sect = sectors[player.sector]
     local acceleration = 1
 
+    player.velocity.x = player.velocity.x * (1 - acceleration) + dx * acceleration * dt
+    player.velocity.y = player.velocity.y * (1 - acceleration) + dy * acceleration * dt
+
+    local vx = player.velocity.x
+    local vy = player.velocity.y
+
     for s = 1, sect.npoints do
         if sect.neighbors[s] >= 0
-         and intersectBox(px,py, px+dx,py+dy, sect.vertexes[s+0].x, sect.vertexes[s+0].y, sect.vertexes[s+1].x, sect.vertexes[s+1].y)
-          and pointSide(px+dx, py+dy, sect.vertexes[s+0].x, sect.vertexes[s+0].y, sect.vertexes[s+1].x, sect.vertexes[s+1].y) < 0 then
+         and intersectBox(px, py, px + vx, py + vy, sect.vertexes[s].x, sect.vertexes[s].y, sect.vertexes[s + 1].x, sect.vertexes[s + 1].y)
+         and pointSide(px + vx, py + vy, sect.vertexes[s].x, sect.vertexes[s].y, sect.vertexes[s + 1].x, sect.vertexes[s + 1].y) < 0 then
             player.sector = sect.neighbors[s]
-            print("Player is now in sector: " .. player.sector)
+            break
         end
     end
 
-    player.velocity.x = player.velocity.x * (1-acceleration) + dx * acceleration *dt
-    player.velocity.y = player.velocity.y * (1-acceleration) + dy * acceleration *dt
-
-    player.where.x = player.where.x + player.velocity.x
-    player.where.y = player.where.y + player.velocity.y
-    
+    player.where.x = px + vx
+    player.where.y = py + vy
 end
 
+
 function love.load()
+    love.graphics.setLineStyle("rough")
     love.graphics.setDefaultFilter("nearest", "nearest", 0)
     love.keyboard.setKeyRepeat(true)
     min_dt = 1 / FPS
@@ -313,32 +309,31 @@ function love.load()
 
 end
 
+
 function love.update(dt)
     next_time = next_time + min_dt
 
+    local speed = 6.0 -- units per second
     local move_vec = {0.0, 0.0}
+
     if love.keyboard.isDown("a") then
-        move_vec[1] = move_vec[1] + player.angleSin*0.2
-        move_vec[2] = move_vec[2] - player.angleCos*0.2
+        move_vec[1] = move_vec[1] + player.angleSin * speed
+        move_vec[2] = move_vec[2] - player.angleCos * speed
     end
-
     if love.keyboard.isDown("d") then
-        move_vec[1] = move_vec[1] - player.angleSin*0.2
-        move_vec[2] = move_vec[2] + player.angleCos*0.2
+        move_vec[1] = move_vec[1] - player.angleSin * speed
+        move_vec[2] = move_vec[2] + player.angleCos * speed
     end
-
     if love.keyboard.isDown("w") then
-        move_vec[1] = move_vec[1] + player.angleCos*0.2
-        move_vec[2] = move_vec[2] + player.angleSin*0.2
+        move_vec[1] = move_vec[1] + player.angleCos * speed
+        move_vec[2] = move_vec[2] + player.angleSin * speed
     end
-
     if love.keyboard.isDown("s") then
-        move_vec[1] = move_vec[1] - player.angleCos*0.2
-        move_vec[2] = move_vec[2] - player.angleSin*0.2
+        move_vec[1] = move_vec[1] - player.angleCos * speed
+        move_vec[2] = move_vec[2] - player.angleSin * speed
     end
 
     movePlayer(move_vec[1], move_vec[2], dt)
-
 end
 
 
@@ -377,7 +372,6 @@ function love.keypressed(key)
     
     if key == 'm' then
         map = not map
-        print("Map opened: ".. tostring(map))
     end
 
     if key == '[' then
